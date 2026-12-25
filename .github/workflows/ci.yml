@@ -25,7 +25,8 @@ jobs:
           channel: stable
           cache: true
 
-      # scaffold platform dibuat otomatis di CI (android/ & ios/ tidak di-commit)
+      # scaffold platform sudah di-commit; flutter create . hanya melengkapi file
+      # hasil-generate yang di-gitignore (Generated.xcconfig, dll)
       - name: Generate platform scaffold
         run: flutter create . --project-name balloon_barometer --platforms android,ios --org com.barobalon.game
 
@@ -47,11 +48,9 @@ jobs:
           name: barobalon-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
-  # Jalankan manual dari tab Actions (hemat menit macOS runner)
   ios:
     name: Build iOS (no codesign)
     runs-on: macos-latest
-    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
 
@@ -69,3 +68,9 @@ jobs:
 
       - name: Build iOS (no codesign)
         run: flutter build ios --release --no-codesign
+
+      - name: Upload iOS .app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: barobalon-ios-app
+          path: build/ios/iphoneos/Runner.app
