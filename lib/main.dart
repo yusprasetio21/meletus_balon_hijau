@@ -1,9 +1,16 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
+import 'game/balloon_game.dart' show GameMode;
 import 'models/player_profile.dart';
 import 'screens/calibration_screen.dart';
+import 'screens/game_screen.dart';
 import 'screens/height_input_screen.dart';
 import 'services/profile_service.dart';
+
+/// Jalankan dengan `--dart-define=AUTO_DEMO=true` untuk langsung masuk
+/// mode demo (khusus pengujian di simulator, hanya aktif saat debug).
+const _autoDemo = bool.fromEnvironment('AUTO_DEMO');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +52,15 @@ class _RootGateState extends State<RootGate> {
   Future<void> _bootstrap() async {
     final profile = await ProfileService.loadProfile();
     if (!mounted) return;
+    if (_autoDemo && kDebugMode) {
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => GameScreen(
+          profile: profile ?? PlayerProfile(heightCm: 165),
+          mode: GameMode.demo,
+        ),
+      ));
+      return;
+    }
     Navigator.of(context).pushReplacement(MaterialPageRoute(
       builder: (_) => profile == null
           ? const HeightInputScreen()

@@ -5,3 +5,7 @@ analyzer:
     # withOpacity masih dipakai agar kompatibel dengan Flutter lama
     # (device lawas); penggantinya withValues butuh Flutter 3.27+.
     deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**

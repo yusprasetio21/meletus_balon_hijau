@@ -7,6 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../game/balloon_game.dart';
 import '../models/player_profile.dart';
 import '../services/barometer_service.dart';
+import '../services/motion_service.dart';
 import '../services/profile_service.dart';
 
 class GameScreen extends StatefulWidget {
@@ -22,6 +23,7 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   late final BalloonGame game;
   StreamSubscription<double>? _sub;
+  StreamSubscription<double>? _tiltSub;
   int best = 0;
   int bestAtStart = 0;
   bool paused = false;
@@ -36,18 +38,20 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       mode: widget.mode,
       onGameOver: _onGameOver,
     );
-    ProfileService.loadBatterySaver().then((v) {
-      if (!mounted) return;
-      setState(() => batterySaver = v);
-      game.batterySaver = v;
-      // hemat: wakelock tidak dinyalakan → layar boleh tidur
-      if (!v) WakelockPlus.enable();
-    });
-    ProfileService.loadBest().then((v) {
-      if (!mounted) return;
-      setState(() {
-        best = v;
-        bestAtStart = v;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ProfileService.loadBatterySaver().then((v) {
+        if (!mounted) return;
+        setState(() => batterySaver = v);
+        game.batterySaver = v;
+        // hemat: wakelock tidak dinyalakan → layar boleh tidur
+        if (!v) WakelockPlus.enable();
+      });
+      ProfileService.loadBest().then((v) {
+        if (!mounted) return;
+        setState(() {
+          best = v;
+          bestAtStart = v;
+        });
       });
     });
     if (widget.mode == GameMode.barometer) {
@@ -55,6 +59,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       svc.start();
       if (!svc.calibrated) svc.calibrate();
       _sub = svc.deltas.listen(game.setPhoneDeltaCm);
+      // aim horizontal dari kemiringan badan (accelerometer)
+      final motion = MotionService.instance;
+      motion.start();
+      _tiltSub = motion.tilt.listen(game.setTiltX);
     }
   }
 
@@ -120,6 +128,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
+    _tiltSub?.cancel();
     WakelockPlus.disable();
     super.dispose();
   }
@@ -167,11 +176,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
   Widget _gameArea(bool barometer) {
     Widget w = GameWidget(game: game);
-    if (!barometer) {
+    if (widget.mode == GameMode.demo) {
+      // HANYA untuk debug/simulator: drag menggantikan barometer + tilt.
       w = GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragUpdate: (d) =>
             game.nudgePhoneCm(-d.delta.dy * game.cmPerPixel),
+        onHorizontalDragUpdate: (d) =>
+            game.setTiltX(game.tiltX + d.delta.dx / (game.size.x * 0.42)),
         child: w,
       );
     }
@@ -220,7 +232,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             builder: (_, v, __) => _pill('📱 ${v.round()} cm'),
           ),
           const Spacer(),
-          if (barometer)
+          if (barometer) ...[
+            ValueListenableBuilder<double>(
+              valueListenable: game.tiltN,
+              builder: (_, v, __) =>
+                  _pill('↔ ${v >= 0 ? '+' : ''}${(v * 100).round()}%'),
+            ),
+            const SizedBox(width: 8),
             OutlinedButton(
               onPressed: _recenter,
               style: OutlinedButton.styleFrom(
@@ -229,11 +247,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               ),
               child: const Text('🎯 Recenter'),
-            )
-          else
+            ),
+          ] else
             const Padding(
               padding: EdgeInsets.only(right: 8),
-              child: Text('Geser ↑↓ untuk gerak',
+              child: Text('Demo: geser ↑↓ & ←→',
                   style: TextStyle(color: Colors.white70, fontSize: 12)),
             ),
           IconButton(

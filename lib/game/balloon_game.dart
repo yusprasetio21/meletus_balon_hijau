@@ -1,16 +1,19 @@
+import 'dart:async' as dasync;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
-import 'package:flutter/material.dart' show Color, Colors, FontWeight, TextStyle;
+import 'package:flutter/material.dart' show Color, FontWeight, TextStyle;
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 
 import '../models/player_profile.dart';
 import 'balloon.dart';
 import 'pop_effect.dart';
 
-enum GameMode { barometer, touch }
+enum GameMode { barometer, demo }
 
 enum PlayState { playing, over }
 
@@ -39,12 +42,25 @@ class BalloonGame extends FlameGame {
   late final ui.Paint _groundPaint;
   late final ui.Paint _gridPaint;
 
+  // ---- guncangan layar + flash merah saat kena bom
+  double _shakeT = 0;
+  static const double _shakeDur = 0.5;
+  final double _shakeMag = 16;
+  double _flashT = 0;
+  static const double _flashDur = 0.3;
+
+  // ---- fase "mati": tunda kartu Game Over sampai animasi boom selesai
+  bool _dying = false;
+  dasync.Timer? _overTimer;
+  static const Duration _overDelay = Duration(milliseconds: 2500);
+
   // ---- notifikasi untuk HUD Flutter
   final scoreN = ValueNotifier<int>(0);
   final livesN = ValueNotifier<int>(3);
   final levelN = ValueNotifier<int>(1);
   final comboN = ValueNotifier<int>(0);
   final altN = ValueNotifier<double>(0);
+  final tiltN = ValueNotifier<double>(0);
   final stateN = ValueNotifier<PlayState>(PlayState.playing);
 
   // ---- pemetaan cm -> piksel
@@ -54,24 +70,36 @@ class BalloonGame extends FlameGame {
   double get _cmToPx => (_groundY - _fieldTop) / maxAltCm;
   double get cmPerPixel => 1 / _cmToPx;
   double get _tol => profile.toleranceCm;
+
+  /// Aim horizontal dari sensor kemiringan: -1 (kiri) .. +1 (kanan).
+  /// Crosshair bergerak melintasi layar mengikuti miringnya badan.
+  double tiltX = 0;
+  double get phoneX => size.x / 2 + tiltX * size.x * 0.42;
+  double get _xTolPx => math.min(60.0, size.x * 0.11);
   double altToY(double cm) => _groundY - cm * _cmToPx;
 
   @override
   Future<void> onLoad() async {
     phoneAltCm = profile.chestCm;
-    altN.value = phoneAltCm;
+    // onLoad dijalankan GameWidget di TENGAH fase build; set notifier langsung
+    // akan mem-markNeedsBuild ValueListenableBuilder HUD saat build -> exception.
+    // Tunda sampai frame pertama selesai.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      altN.value = phoneAltCm;
+    });
 
     // Paint di-cache — hindari alokasi shader di tiap frame
     // (penting untuk device lawas seperti iPhone 7 / A10).
     _skyPaint = ui.Paint()
       ..shader = ui.Gradient.linear(
-        ui.Offset(0, 0),
+        const ui.Offset(0, 0),
         ui.Offset(0, size.y),
         const [
           ui.Color(0xFF0B2E4F),
           ui.Color(0xFF1B6CA8),
           ui.Color(0xFF7EC8E3),
         ],
+        const [0.0, 0.55, 1.0], // stops wajib jika warna > 2 (Impeller)
       );
     _groundPaint = ui.Paint()..color = const ui.Color(0xFF1F7A3D);
     _gridPaint = ui.Paint()
@@ -100,6 +128,20 @@ class BalloonGame extends FlameGame {
     dt = math.min(dt, 1 / 20);
     if (playState != PlayState.playing) return;
 
+    // decay guncangan & flash bom
+    if (_shakeT > 0) _shakeT = math.max(0, _shakeT - dt);
+    if (_flashT > 0) _flashT = math.max(0, _flashT - dt);
+
+    // fase "mati": tanpa spawn/pop/skor baru — biarkan balon tersisa
+    // melayang keluar & animasi boom selesai dulu sebelum Game Over
+    if (_dying) {
+      for (final b in children.whereType<Balloon>().toList()) {
+        b.position.y = altToY(b.altitudeCm) - b.radius;
+        if (b.x < -90 || b.x > size.x + 90) b.removeFromParent();
+      }
+      return;
+    }
+
     // combo kedaluwarsa
     if (_comboTimer > 0) {
       _comboTimer -= dt;
@@ -127,7 +169,10 @@ class BalloonGame extends FlameGame {
     for (final b in children.whereType<Balloon>().toList()) {
       b.position.y = altToY(b.altitudeCm) - b.radius;
       final dist = (b.altitudeCm - phoneAltCm).abs();
-      if (dist <= _tol) {
+      final dx = (b.x + b.size.x / 2 - phoneX).abs();
+      final aligned =
+          dist <= _tol && dx <= _xTolPx + b.radius * 0.4;
+      if (aligned) {
         b.holdProgress = (b.holdProgress + dt / 0.3).clamp(0.0, 1.0).toDouble();
       } else {
         b.holdProgress = (b.holdProgress - dt * 2).clamp(0.0, 1.0).toDouble();
@@ -146,13 +191,16 @@ class BalloonGame extends FlameGame {
         (55 + level * 9).clamp(55.0, 150.0) * (0.85 + _rng.nextDouble() * 0.3);
     final alt = profile.minBalloonCm +
         _rng.nextDouble() * (profile.maxBalloonCm - profile.minBalloonCm);
-    final golden = _rng.nextDouble() < 0.12;
+    final golden = _rng.nextDouble() < 0.10;
+    final roll = _rng.nextDouble();
+    final danger = roll < 0.15; // ~15% balon bom
     final b = Balloon(
       altitudeCm: alt,
       vx: fromLeft ? speed : -speed,
       minAltCm: profile.minBalloonCm,
       maxAltCm: profile.maxBalloonCm,
       golden: golden,
+      danger: danger,
       bobSpeed: batterySaver ? 4 : 6,
     );
     b.position = Vector2(
@@ -163,6 +211,13 @@ class BalloonGame extends FlameGame {
   }
 
   void _pop(Balloon b) {
+    if (_dying) return;
+    if (b.danger) {
+      _boom(b);
+      return;
+    }
+    // getar: balon emas = lebih kuat
+    b.golden ? HapticFeedback.heavyImpact() : HapticFeedback.mediumImpact();
     final base = b.golden ? 30 : 10;
     score += base + level * 2 + combo * 2;
     combo += 1;
@@ -172,7 +227,7 @@ class BalloonGame extends FlameGame {
     if (newLevel != level) level = newLevel;
 
     add(PopEffect(
-      position: ui.Offset(b.x + b.size.x / 2, altToY(b.altitudeCm)),
+      center: ui.Offset(b.x + b.size.x / 2, altToY(b.altitudeCm)),
       golden: b.golden,
       light: batterySaver,
     ));
@@ -183,7 +238,16 @@ class BalloonGame extends FlameGame {
     levelN.value = level;
   }
 
-  void _escape(Balloon b) {
+  /// Kena bom! Ledakan meriah + guncangan layar + flash merah +
+  /// kehilangan 1 nyawa + combo reset. 3x kena boom = game over.
+  void _boom(Balloon b) {
+    HapticFeedback.vibrate(); // getar paling keras untuk ledakan
+    add(BoomEffect(
+      center: ui.Offset(b.x + b.size.x / 2, altToY(b.altitudeCm)),
+      light: batterySaver,
+    ));
+    _shakeT = _shakeDur;
+    _flashT = _flashDur;
     b.removeFromParent();
     lives -= 1;
     combo = 0;
@@ -192,18 +256,44 @@ class BalloonGame extends FlameGame {
     if (lives <= 0) _gameOver();
   }
 
+  void _escape(Balloon b) {
+    b.removeFromParent();
+    if (_dying) return; // fase mati: lolos tanpa penalti apa pun
+    // bom yang lolos = aman (bagus, kamu berhasil menghindar!) -> tanpa penalti
+    if (b.danger) return;
+    lives -= 1;
+    combo = 0;
+    livesN.value = lives;
+    comboN.value = 0;
+    if (lives <= 0) _gameOver();
+  }
+
   void _gameOver() {
-    playState = PlayState.over;
-    stateN.value = PlayState.over;
-    onGameOver?.call(score);
-    pauseEngine();
+    if (_dying) return; // sudah menunggu kartu Game Over
+    _dying = true;
+    // kasih waktu animasi boom + guncangan layar selesai dulu (~2.5 dtk)
+    // sebelum kartu Game Over / Main Lagi muncul
+    _overTimer?.cancel();
+    _overTimer = dasync.Timer(_overDelay, () {
+      _overTimer = null;
+      playState = PlayState.over;
+      stateN.value = PlayState.over;
+      onGameOver?.call(score);
+      pauseEngine();
+    });
   }
 
   void restart() {
+    _overTimer?.cancel();
+    _overTimer = null;
+    _dying = false;
     for (final b in children.whereType<Balloon>().toList()) {
       b.removeFromParent();
     }
     for (final e in children.whereType<PopEffect>().toList()) {
+      e.removeFromParent();
+    }
+    for (final e in children.whereType<BoomEffect>().toList()) {
       e.removeFromParent();
     }
     score = 0;
@@ -213,6 +303,8 @@ class BalloonGame extends FlameGame {
     pops = 0;
     _comboTimer = 0;
     _spawnTimer = 0.8;
+    _shakeT = 0;
+    _flashT = 0;
     playState = PlayState.playing;
     scoreN.value = 0;
     livesN.value = 3;
@@ -230,18 +322,48 @@ class BalloonGame extends FlameGame {
     altN.value = phoneAltCm;
   }
 
-  /// Mode sentuh: geser jari untuk menggerakkan garis.
+  /// Mode demo (debug/simulator): geser jari untuk menggerakkan garis.
   void nudgePhoneCm(double dcm) {
     phoneAltCm = (phoneAltCm + dcm).clamp(0.0, maxAltCm + 20).toDouble();
     altN.value = phoneAltCm;
   }
 
+  /// Kemiringan badan/ponsel kiri-kanan (dari accelerometer, sudah difilter).
+  void setTiltX(double t) {
+    tiltX = t.clamp(-1.0, 1.0);
+    tiltN.value = tiltX;
+  }
+
   // ================= RENDER =================
   @override
   void render(ui.Canvas canvas) {
+    // background statis (tidak ikut guncang -> tidak ada celah di tepi)
     if (size.y > 0) _drawBackground(canvas);
-    super.render(canvas); // balon, efek, label
-    if (size.y > 0) _drawPlayerBand(canvas);
+    if (size.y > 0) {
+      canvas.save();
+      // guncangan layar saat kena bom (acak & meluruh)
+      if (_shakeT > 0) {
+        final m = _shakeMag * (_shakeT / _shakeDur);
+        canvas.translate(
+          _rng.nextDouble() * 2 * m - m,
+          _rng.nextDouble() * 2 * m - m,
+        );
+      }
+      super.render(canvas); // balon, efek, label (berguncang)
+      canvas.restore();
+    }
+    if (size.y > 0) {
+      _drawPlayerBand(canvas);
+      // flash merah sesaat saat bom meledak
+      if (_flashT > 0) {
+        canvas.drawRect(
+          ui.Rect.fromLTWH(0, 0, size.x, size.y),
+          ui.Paint()
+            ..color = const ui.Color(0xFFFF3B30)
+                .withOpacity(0.30 * (_flashT / _flashDur)),
+        );
+      }
+    }
   }
 
   void _drawBackground(ui.Canvas canvas) {
@@ -263,22 +385,28 @@ class BalloonGame extends FlameGame {
   void _drawPlayerBand(ui.Canvas canvas) {
     final y = altToY(phoneAltCm);
     final bandH = _tol * 2 * _cmToPx;
+    final mx = phoneX;
 
-    // zona toleransi
+    // zona toleransi ketinggian (panduan, selebar layar)
     canvas.drawRect(
       ui.Rect.fromLTWH(0, y - bandH / 2, size.x, bandH),
       ui.Paint()..color = const ui.Color(0x1A2ECC71),
     );
 
-    // apakah ada balon dalam zona?
-    final anyIn = children
-        .whereType<Balloon>()
-        .any((b) => (b.altitudeCm - phoneAltCm).abs() <= _tol);
+    // status bidik: sejajar tinggi saja, atau tinggi + horizontal
+    bool altIn = false;
+    bool fullyIn = false;
+    for (final b in children.whereType<Balloon>()) {
+      final aOk = (b.altitudeCm - phoneAltCm).abs() <= _tol;
+      final xOk = (b.x + b.size.x / 2 - mx).abs() <= _xTolPx + b.radius * 0.4;
+      if (aOk) altIn = true;
+      if (aOk && xOk) fullyIn = true;
+    }
 
-    // garis putus-putus posisi ponsel
-    final paint = ui.Paint()
-      ..color = anyIn ? const ui.Color(0xFF2ECC71) : const ui.Color(0x88FFFFFF)
-      ..strokeWidth = anyIn ? 3.0 : 2.0;
+    // garis putus-putus ketinggian ponsel
+    final dashPaint = ui.Paint()
+      ..color = altIn ? const ui.Color(0xFF2ECC71) : const ui.Color(0x66FFFFFF)
+      ..strokeWidth = altIn ? 3.0 : 2.0;
     const dash = 14.0;
     const gap = 10.0;
     double x = 0;
@@ -286,21 +414,21 @@ class BalloonGame extends FlameGame {
       canvas.drawLine(
         ui.Offset(x, y),
         ui.Offset(math.min(x + dash, size.x), y),
-        paint,
+        dashPaint,
       );
       x += dash + gap;
     }
 
-    // penanda ponsel di sisi kanan
-    final marker = ui.RRect.fromRectAndRadius(
-      ui.Rect.fromCenter(
-          center: ui.Offset(size.x - 16, y), width: 18, height: 30),
-      const ui.Radius.circular(5),
-    );
-    canvas.drawRRect(
-      marker,
+    // crosshair aim horizontal — gerakkan dengan miringkan badan kiri/kanan!
+    final c = fullyIn ? const ui.Color(0xFF2ECC71) : const ui.Color(0xCCFFFFFF);
+    canvas.drawCircle(
+      ui.Offset(mx, y),
+      26,
       ui.Paint()
-        ..color = anyIn ? const ui.Color(0xFF2ECC71) : const ui.Color(0xCCFFFFFF),
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = fullyIn ? 4.0 : 3.0
+        ..color = c,
     );
+    canvas.drawCircle(ui.Offset(mx, y), 5, ui.Paint()..color = c);
   }
 }

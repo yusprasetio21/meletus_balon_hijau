@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/player_profile.dart';
 import '../services/profile_service.dart';
+import '../widgets/green_balloon_icon.dart';
 import 'calibration_screen.dart';
 
 class HeightInputScreen extends StatefulWidget {
@@ -46,7 +47,7 @@ class _HeightInputScreenState extends State<HeightInputScreen> {
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                const Text('🎈', style: TextStyle(fontSize: 64)),
+                const GreenBalloonIcon(size: 110),
                 const SizedBox(height: 8),
                 const Text('BaroBalon',
                     style: TextStyle(
@@ -59,7 +60,9 @@ class _HeightInputScreenState extends State<HeightInputScreen> {
                   'Sensor barometer mengukur seberapa tinggi kamu mengangkat ponsel.\n\n'
                   '• Balon muncul di ketinggian 30 cm s/d tinggi badanmu + 15 cm\n'
                   '• Angkat ponsel / lompat untuk balon tinggi\n'
-                  '• Jongkok untuk balon yang rendah',
+                  '• Jongkok untuk balon yang rendah\n'
+                  '• Miringkan badan kiri-kanan untuk membidik (aim) balon\n'
+                  '• Hati-hati balon BOM hitam 💣 — kena boom 3x = game over!',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70, height: 1.5),
                 ),

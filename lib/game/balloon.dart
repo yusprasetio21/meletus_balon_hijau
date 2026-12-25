@@ -2,11 +2,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flame/components.dart';
-import 'package:flame/game.dart';
 import 'package:flutter/material.dart' show Colors;
 
-/// Balon hijau (kadang emas = bonus) yang melayang pada ketinggian tertentu
-/// dalam satuan cm di atas tanah. Bergerak horizontal + naik-turun pelan.
+/// Balon hijau (kadang emas = bonus, kadang bom hitam = bahaya!) yang
+/// melayang pada ketinggian tertentu dalam satuan cm di atas tanah.
+/// Bergerak horizontal + naik-turun pelan.
 class Balloon extends PositionComponent {
   Balloon({
     required this.altitudeCm,
@@ -14,6 +14,7 @@ class Balloon extends PositionComponent {
     required this.minAltCm,
     required this.maxAltCm,
     this.golden = false,
+    this.danger = false,
     this.bobSpeed = 6.0,
   }) : super(size: Vector2(64, 96), priority: 5);
 
@@ -21,6 +22,7 @@ class Balloon extends PositionComponent {
   final double minAltCm;
   final double maxAltCm;
   final bool golden;
+  final bool danger; // bom: jangan sampai kena!
   final double bobSpeed; // kecepatan naik-turun (cm/s), lebih kecil = hemat
 
   double altitudeCm; // ketinggian balon dari tanah (cm)
@@ -47,11 +49,19 @@ class Balloon extends PositionComponent {
     final cx = size.x / 2;
     final cy = radius;
     final bodyFill = ui.Paint()
-      ..color = golden ? const ui.Color(0xFFFFC93C) : const ui.Color(0xFF2ECC71);
+      ..color = danger
+          ? const ui.Color(0xFF262A33) // bom: hitam kebiruan
+          : golden
+              ? const ui.Color(0xFFFFC93C)
+              : const ui.Color(0xFF2ECC71);
     final bodyStroke = ui.Paint()
       ..style = ui.PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = golden ? const ui.Color(0xFFB27A00) : const ui.Color(0xFF1E8A4C);
+      ..strokeWidth = danger ? 3 : 2
+      ..color = danger
+          ? const ui.Color(0xFFFF4D4D) // rim merah = bahaya
+          : golden
+              ? const ui.Color(0xFFB27A00)
+              : const ui.Color(0xFF1E8A4C);
 
     // tali balon (bergoyang)
     final sway = math.sin(_t * 2.2) * 4;
@@ -80,7 +90,10 @@ class Balloon extends PositionComponent {
         width: radius * 0.5,
         height: radius * 0.8,
       ),
-      ui.Paint()..color = const ui.Color(0x4DFFFFFF),
+      ui.Paint()
+        ..color = danger
+            ? const ui.Color(0x4DFF6B6B)
+            : const ui.Color(0x4DFFFFFF),
     );
 
     // simpul
@@ -91,7 +104,32 @@ class Balloon extends PositionComponent {
       ..close();
     canvas.drawPath(knot, bodyFill);
 
+    // sumbu + percikan api untuk bom (kedip-kedip)
+    if (danger) {
+      final fx = cx + 8;
+      final fy = cy - radius * 1.12;
+      canvas.drawLine(
+        ui.Offset(cx + 2, cy - radius * 1.0),
+        ui.Offset(fx, fy),
+        ui.Paint()
+          ..color = const ui.Color(0xFFB0A08A)
+          ..strokeWidth = 2.5,
+      );
+      final flick = 0.65 + 0.35 * math.sin(_t * 14);
+      canvas.drawCircle(
+        ui.Offset(fx, fy - 3),
+        5.5 * flick,
+        ui.Paint()..color = const ui.Color(0xFFFFB300),
+      );
+      canvas.drawCircle(
+        ui.Offset(fx, fy - 3),
+        2.6 * flick,
+        ui.Paint()..color = const ui.Color(0xFFFFF59D),
+      );
+    }
+
     // cincin progres "tahan selaras untuk meletuskan"
+    // (merah untuk bom = peringatan agar cepat menjauh!)
     if (holdProgress > 0) {
       canvas.drawArc(
         ui.Rect.fromCircle(center: ui.Offset(cx, cy), radius: radius + 10),
@@ -99,7 +137,7 @@ class Balloon extends PositionComponent {
         math.pi * 2 * holdProgress,
         false,
         ui.Paint()
-          ..color = Colors.white
+          ..color = danger ? const ui.Color(0xFFFF5252) : Colors.white
           ..style = ui.PaintingStyle.stroke
           ..strokeWidth = 4,
       );

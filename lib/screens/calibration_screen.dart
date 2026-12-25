@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../game/balloon_game.dart' show GameMode;
 import '../models/player_profile.dart';
 import '../services/barometer_service.dart';
+import '../widgets/green_balloon_icon.dart';
 import 'game_screen.dart';
 
 class CalibrationScreen extends StatefulWidget {
@@ -138,7 +140,7 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white38, fontSize: 12)),
                 const Spacer(),
-                if (sensorAvailable != false)
+                if (sensorAvailable == true)
                   FilledButton(
                     onPressed: () => _start(GameMode.barometer),
                     style: FilledButton.styleFrom(
@@ -146,25 +148,35 @@ class _CalibrationScreenState extends State<CalibrationScreen> {
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: const Text('🎈 MULAI MAIN (Barometer)',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GreenBalloonIcon(size: 24),
+                        SizedBox(width: 10),
+                        Text('MULAI MAIN (Barometer)',
+                            style: TextStyle(fontWeight: FontWeight.w800)),
+                      ],
+                    ),
                   )
-                else
+                else if (sensorAvailable == false)
                   const Text(
-                    'Sensor tidak tersedia — silakan pakai Mode Sentuh.',
+                    '⚠️ Device ini tidak punya sensor barometer.\n'
+                    'Main di iPhone 7+ / Android dengan barometer ya!',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFFFFA726)),
+                    style: TextStyle(color: Color(0xFFFFA726), height: 1.5),
                   ),
               ],
-              const SizedBox(height: 10),
-              OutlinedButton(
-                onPressed: () => _start(GameMode.touch),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white70,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+              if (kDebugMode) ...[
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () => _start(GameMode.demo),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: const Text('🎛️ Mode Demo — khusus debug/simulator'),
                 ),
-                child: const Text('Pakai Mode Sentuh (tanpa sensor)'),
-              ),
+              ],
             ],
           ),
         ),
