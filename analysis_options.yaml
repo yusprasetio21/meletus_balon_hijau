@@ -1,0 +1,7 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # withOpacity masih dipakai agar kompatibel dengan Flutter lama
+    # (device lawas); penggantinya withValues butuh Flutter 3.27+.
+    deprecated_member_use: ignore

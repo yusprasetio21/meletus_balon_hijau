@@ -1,5 +1,7 @@
 # 🎈 meletus_balon_hijau (BaroBalon)
 
+[![CI](https://github.com/yusprasetio21/meletus_balon_hijau/actions/workflows/ci.yml/badge.svg)](https://github.com/yusprasetio21/meletus_balon_hijau/actions/workflows/ci.yml)
+
 Exergame Flutter + Flame: **letuskan balon hijau dengan gerakan tubuh** — dideteksi **sensor barometer** ponsel.
 
 - Input tinggi badan → kalibrasi barometer → balon terbang di **30 cm s/d tinggi badan + 15 cm**
